@@ -1591,6 +1591,7 @@
           <span class="game-card__foot-note">${icon('clock')} Добавлена ${escapeHtml(formatDateTime(game.createdAt))}</span>
           <div class="game-card__actions">
             <button class="btn btn--ghost btn--sm" type="button" data-action="export-game-image" data-game-id="${escapeHtml(game.id)}" title="Скачать таблицу игры в PNG">${icon('image')} PNG</button>
+            <button class="btn btn--ghost btn--sm" type="button" data-action="copy-game-table" data-game-id="${escapeHtml(game.id)}" title="Скопировать таблицу для Excel">${icon('copy')} Копировать таблицу</button>
             <button class="btn btn--ghost btn--sm" type="button" data-action="export-game-csv" data-game-id="${escapeHtml(game.id)}" title="Скачать таблицу игры в CSV">${icon('download')} CSV</button>
             <button class="btn btn--ghost btn--sm" type="button" data-action="duplicate-game" data-game-id="${escapeHtml(game.id)}" title="Создать новую игру с теми же игроками">${icon('copy')} Дублировать</button>
             <button class="btn btn--ghost btn--sm" type="button" data-action="edit-game" data-game-id="${escapeHtml(game.id)}">${icon('edit')} Изменить</button>
@@ -1690,6 +1691,7 @@
               <button class="btn btn--ghost btn--sm" type="button" data-action="edit-series" data-series-id="${escapeHtml(series.id)}">${icon('edit')} Изменить</button>
               <button class="btn btn--ghost btn--sm" type="button" data-action="duplicate-series" data-series-id="${escapeHtml(series.id)}" title="Создать новую серию с копией игр">${icon('copy')} Дублировать</button>
               <button class="btn btn--ghost btn--sm" type="button" data-action="export-series-image" data-series-id="${escapeHtml(series.id)}" title="Скачать таблицу серии в PNG">${icon('image')} PNG</button>
+              <button class="btn btn--ghost btn--sm" type="button" data-action="copy-series-table" data-series-id="${escapeHtml(series.id)}" title="Скопировать таблицу для Excel">${icon('copy')} Копировать</button>
               <button class="btn btn--ghost btn--sm" type="button" data-action="export-series-csv" data-series-id="${escapeHtml(series.id)}" title="Скачать таблицу серии в CSV">${icon('download')} CSV</button>
               <button class="btn btn--ghost btn--sm btn--danger-ghost" type="button" data-action="delete-series" data-series-id="${escapeHtml(series.id)}" title="${deleteTitle}" aria-label="Удалить серию: ${escapeHtml(series.name)}" ${canDelete ? '' : 'disabled'}>${icon('trash')} Удалить</button>
             </div>
@@ -1762,6 +1764,7 @@
           </div>
           <div class="section-head__actions">
             <button class="btn btn--ghost btn--sm" type="button" data-action="export-final-csv" title="Скачать итоговую таблицу в CSV">${icon('download')} CSV</button>
+            <button class="btn btn--ghost btn--sm" type="button" data-action="copy-final-table" title="Скопировать таблицу для Excel">${icon('copy')} Копировать</button>
             <button class="btn btn--secondary btn--sm" type="button" data-action="export-final-image" title="Скачать итоговую таблицу в PNG">${icon('image')} PNG</button>
           </div>
         </div>
@@ -2364,6 +2367,11 @@
       downloadText(exportSeriesCsv(t, series), csvFilename(t.name, series.name), 'text/csv;charset=utf-8');
       showToast('CSV серии сохранён', { type: 'success' });
     });
+    on('[data-action="copy-series-table"]', event => {
+      const series = t.series.find(item => item.id === event.currentTarget.dataset.seriesId);
+      if (!series) return;
+      copyTableText(seriesTableText(t, series), 'Таблица серии скопирована — вставьте её в Excel');
+    });
     on('[data-action="export-series-image"]', event => {
       const series = t.series.find(item => item.id === event.currentTarget.dataset.seriesId);
       if (!series) return;
@@ -2396,6 +2404,11 @@
       const gameLabel = `Игра ${located.index + 1}${located.game.externalId ? ` ID ${located.game.externalId}` : ''}`;
       downloadText(exportGameCsv(located.game), csvFilename(t.name, located.series.name, gameLabel), 'text/csv;charset=utf-8');
       showToast('CSV игры сохранён', { type: 'success' });
+    });
+    on('[data-action="copy-game-table"]', event => {
+      const located = locateGame(t, event.currentTarget.dataset.gameId);
+      if (!located) return;
+      copyTableText(gameTableText(located.game), 'Таблица игры скопирована — вставьте её в Excel');
     });
     on('[data-action="export-game-image"]', event => {
       const located = locateGame(t, event.currentTarget.dataset.gameId);
@@ -2436,6 +2449,11 @@
       if (!rows.length) return showToast('В итоговой таблице пока нет игроков', { type: 'error' });
       downloadText(exportFinalCsv(t), csvFilename(t.name, 'Итоговая таблица'), 'text/csv;charset=utf-8');
       showToast('CSV итоговой таблицы сохранён', { type: 'success' });
+    });
+    on('[data-action="copy-final-table"]', () => {
+      const rows = standingsFor(t).rows;
+      if (!rows.length) return showToast('В итоговой таблице пока нет игроков', { type: 'error' });
+      copyTableText(finalTableText(t), 'Итоговая таблица скопирована — вставьте её в Excel');
     });
     on('[data-action="export-final-image"]', () => {
       const rows = standingsFor(t).rows;
@@ -2556,6 +2574,54 @@
     const lines = [['№', 'Игрок', 'Роль', 'Итог']];
     game.players.forEach((player, index) => lines.push([index + 1, player.nick, ROLES[player.role]?.label || player.role, csvNumber(player.score)]));
     return csvRows(lines);
+  }
+
+  function excelRows(rows) {
+    return rows.map(row => row.map(value => String(value ?? '').replace(/[\t\r\n]+/g, ' ')).join('\t')).join('\r\n');
+  }
+
+  function gameTableText(game) {
+    const rows = [['№', 'Игрок', 'Роль', 'Итог']];
+    game.players.forEach((player, index) => rows.push([index + 1, player.nick, ROLES[player.role]?.label || player.role, csvNumber(player.score)]));
+    return excelRows(rows);
+  }
+
+  function seriesTableText(tournament, series) {
+    const rows = [['№', 'Игрок', 'Игры', 'Победы', 'Средний итог', 'Сумма итогов']];
+    standingsFor(tournament, series.id).rows.forEach(row => rows.push([row.place, row.nick, row.games, row.wins, csvNumber(row.avg), csvNumber(row.total)]));
+    return excelRows(rows);
+  }
+
+  function finalTableText(tournament) {
+    const rows = [['№', 'Игрок', 'Серий', 'Игр', 'Побед', 'Средний', 'Плюс', 'Минус', 'Компенсация', 'Штраф', 'Сумма итогов']];
+    standingsFor(tournament).rows.forEach(row => rows.push([
+      row.place, row.nick, row.seriesCount, row.games, row.wins,
+      csvNumber(row.avg), csvNumber(row.plus), csvNumber(row.minus),
+      csvNumber(row.compensation), csvNumber(row.penalty), csvNumber(row.total)
+    ]));
+    return excelRows(rows);
+  }
+
+  async function copyTableText(text, successMessage) {
+    try {
+      if (navigator.clipboard?.writeText && window.isSecureContext) {
+        await navigator.clipboard.writeText(text);
+      } else {
+        const textarea = document.createElement('textarea');
+        textarea.value = text;
+        textarea.setAttribute('readonly', '');
+        textarea.style.position = 'fixed';
+        textarea.style.opacity = '0';
+        document.body.appendChild(textarea);
+        textarea.select();
+        const copied = document.execCommand('copy');
+        textarea.remove();
+        if (!copied) throw new Error('clipboard unavailable');
+      }
+      showToast(successMessage, { type: 'success' });
+    } catch (_) {
+      showToast('Не удалось скопировать. Разрешите доступ к буферу обмена или скачайте CSV.', { type: 'error' });
+    }
   }
 
   function exportSeriesCsv(tournament, selected = null) {
