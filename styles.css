@@ -1029,6 +1029,80 @@ html[data-theme="light"] .modal__foot { background: var(--surface-2); }
 .field__label .opt { color: var(--faint); font-size: 10.5px; font-weight: 600; letter-spacing: 0; text-transform: none; }
 .field__hint { color: var(--muted); font-size: 12px; line-height: 1.5; }
 
+.compensation-option {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  margin-top: 18px;
+  padding: 14px 15px;
+  border: 1px solid var(--border-strong);
+  border-radius: 15px;
+  background: var(--surface-2);
+  cursor: pointer;
+  transition: border-color .18s, background .18s, box-shadow .18s;
+}
+.compensation-option:hover { border-color: var(--gold-line); }
+.compensation-option:focus-within { outline: 2px solid var(--gold); outline-offset: 2px; }
+.compensation-option__input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+}
+.compensation-option__switch {
+  position: relative;
+  display: block;
+  width: 42px;
+  height: 24px;
+  border: 1px solid var(--border-strong);
+  border-radius: 999px;
+  background: var(--surface-3);
+  transition: background .18s, border-color .18s;
+}
+.compensation-option__switch::after {
+  content: "";
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--muted);
+  box-shadow: 0 1px 3px rgba(0,0,0,.25);
+  transition: transform .18s var(--ease), background .18s;
+}
+.compensation-option__input:checked + .compensation-option__switch {
+  border-color: var(--gold-line);
+  background: var(--gold-soft);
+}
+.compensation-option__input:checked + .compensation-option__switch::after {
+  transform: translateX(18px);
+  background: var(--gold-strong);
+}
+.compensation-option__copy { display: grid; gap: 3px; min-width: 0; }
+.compensation-option__copy strong { font-size: 13.5px; font-weight: 800; }
+.compensation-option__copy small { color: var(--muted); font-size: 11.5px; line-height: 1.45; }
+.compensation-option__state {
+  padding: 5px 9px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  color: var(--muted);
+  background: var(--surface);
+  font-size: 10.5px;
+  font-weight: 800;
+  white-space: nowrap;
+}
+.compensation-option:has(.compensation-option__input:checked) .compensation-option__state {
+  border-color: var(--gold-line);
+  color: var(--gold-strong);
+  background: var(--gold-soft);
+}
+@media (max-width: 480px) {
+  .compensation-option { grid-template-columns: 42px minmax(0, 1fr); gap: 10px; }
+  .compensation-option__state { grid-column: 2; justify-self: start; }
+}
+
 .input, .textarea {
   width: 100%;
   padding: 10px 13px;

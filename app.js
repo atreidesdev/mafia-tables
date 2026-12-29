@@ -423,6 +423,7 @@
       id: typeof raw.id === 'string' && raw.id ? raw.id : uid('t'),
       name: String(rawName).replace(/\s+/g, ' ').trim().slice(0, 90) || 'Турнир',
       description: typeof raw.description === 'string' && raw.description ? raw.description.slice(0, 180) : '',
+      hasCompensation: raw.hasCompensation === true,
       createdAt: typeof raw.createdAt === 'string' && raw.createdAt ? raw.createdAt : new Date().toISOString(),
       adjustments: sanitizeAdjustments(raw.adjustments),
       series
@@ -545,7 +546,7 @@
     const rows = [];
     for (const [, p] of playerMap) {
       const adjustment = allSeries ? (tournament.adjustments?.[p.key] || {}) : {};
-       p.compensation = Math.max(0, Number(adjustment.compensation) || 0);
+       p.compensation = tournament.hasCompensation === true ? Math.max(0, Number(adjustment.compensation) || 0) : 0;
        p.penalty = Math.max(0, Number(adjustment.penalty) || 0);
       p.total = round2(p.total + p.compensation - p.penalty);
       rows.push({
@@ -1115,12 +1116,21 @@
   }
 
   function openTournamentModal(tournament) {
-    showFormModal('Изменить турнир', `<label class="field"><span>Название</span><input name="name" value="${escapeHtml(tournament.name)}" maxlength="90"></label><label class="field"><span>Описание</span><textarea name="description" maxlength="180" rows="3">${escapeHtml(tournament.description || '')}</textarea></label>`, (modal, done) => {
+    showFormModal('Изменить турнир', `<label class="field"><span>Название</span><input name="name" value="${escapeHtml(tournament.name)}" maxlength="90"></label><label class="field"><span>Описание</span><textarea name="description" maxlength="180" rows="3">${escapeHtml(tournament.description || '')}</textarea></label><label class="compensation-option"><input class="compensation-option__input" type="checkbox" name="hasCompensation" ${tournament.hasCompensation ? 'checked' : ''}><span class="compensation-option__switch" aria-hidden="true"></span><span class="compensation-option__copy"><strong>Компенсации</strong><small>Добавить столбец компенсаций в итоговую таблицу</small></span><span class="compensation-option__state" data-compensation-state>${tournament.hasCompensation ? 'Включены' : 'Выключены'}</span></label>`, (modal, done) => {
       const name = modal.querySelector('[name="name"]').value.replace(/\s+/g, ' ').trim();
       if (!name) return showToast('Введите название турнира', { type: 'error' });
       tournament.name = name.slice(0, 90);
       tournament.description = modal.querySelector('[name="description"]').value.trim().slice(0, 180);
+      tournament.hasCompensation = modal.querySelector('[name="hasCompensation"]').checked;
+      if (!tournament.hasCompensation) {
+        Object.values(tournament.adjustments || {}).forEach(adjustment => { adjustment.compensation = 0; });
+      }
       saveState(); renderApp(); done();
+    });
+    const checkbox = document.querySelector('#modal [name="hasCompensation"]');
+    const stateLabel = document.querySelector('#modal [data-compensation-state]');
+    checkbox?.addEventListener('change', () => {
+      if (stateLabel) stateLabel.textContent = checkbox.checked ? 'Включены' : 'Выключены';
     });
   }
 
@@ -1327,6 +1337,7 @@
       id: uid('t'),
       name: 'Новый турнир',
       description: '',
+      hasCompensation: false,
       createdAt: new Date().toISOString(),
       series: [{
         id: uid('s'),
@@ -1741,6 +1752,7 @@
   }
 
   function renderFinalTab(t, summary) {
+    const compensationEnabled = t.hasCompensation === true;
     if (!summary.totalGames) {
       return `<section class="tournament-section">
         <div class="empty empty--compact">
@@ -1780,8 +1792,8 @@
               <th class="center col-wins">Побед</th>
               <th class="num col-avg">Средний</th>
               <th class="num col-plus">+</th>
-              <th class="num col-minus">−</th>
-              <th class="num">Компенсация</th>
+                <th class="num col-minus">−</th>
+              ${compensationEnabled ? '<th class="num">Компенсация</th>' : ''}
               <th class="num">Штраф</th>
               <th class="num col-total">Сумма итогов</th>
             </tr></thead>
@@ -1795,11 +1807,11 @@
                 <td class="num col-avg">${fmtNum(row.avg, { plus: false })}</td>
                 <td class="num col-plus">${fmtNum(row.plus)}</td>
                 <td class="num col-minus">${fmtNum(row.minus)}</td>
-                <td class="num"><input class="adjustment-input" type="number" min="0" step="0.01" inputmode="decimal" aria-label="Компенсация: ${escapeHtml(row.nick)}" data-action="adjustment" data-player="${escapeHtml(row.key)}" data-kind="compensation" value="${row.compensation || 0}"></td>
+                ${compensationEnabled ? `<td class="num"><input class="adjustment-input" type="number" min="0" step="0.01" inputmode="decimal" aria-label="Компенсация: ${escapeHtml(row.nick)}" data-action="adjustment" data-player="${escapeHtml(row.key)}" data-kind="compensation" value="${row.compensation || 0}"></td>` : ''}
                 <td class="num"><input class="adjustment-input" type="number" min="0" step="0.01" inputmode="decimal" aria-label="Штраф: ${escapeHtml(row.nick)}" data-action="adjustment" data-player="${escapeHtml(row.key)}" data-kind="penalty" value="${row.penalty || 0}"></td>
                 <td class="num col-total ${scoreClass(row.total)}">${fmtNum(row.total)}</td>
               </tr>`).join('')}
-              <tr class="player-search-empty" hidden><td colspan="11">Игроки не найдены</td></tr>
+              <tr class="player-search-empty" hidden><td colspan="${compensationEnabled ? 11 : 10}">Игроки не найдены</td></tr>
             </tbody>
           </table>
         </div>
@@ -2370,7 +2382,7 @@
     on('[data-action="copy-series-table"]', event => {
       const series = t.series.find(item => item.id === event.currentTarget.dataset.seriesId);
       if (!series) return;
-      copyTableText(seriesTableText(t, series), 'Таблица серии скопирована — вставьте её в Excel');
+      copyTableText(seriesTableText(t, series), 'Таблица серии скопирована — вставьте её в Excel', seriesTableHtml(t, series));
     });
     on('[data-action="export-series-image"]', event => {
       const series = t.series.find(item => item.id === event.currentTarget.dataset.seriesId);
@@ -2587,24 +2599,62 @@
   }
 
   function seriesTableText(tournament, series) {
-    const rows = [['№', 'Игрок', 'Игры', 'Победы', 'Средний итог', 'Сумма итогов']];
-    standingsFor(tournament, series.id).rows.forEach(row => rows.push([row.place, row.nick, row.games, row.wins, csvNumber(row.avg), csvNumber(row.total)]));
+    const games = series.games || [];
+    const rows = [['№', 'Игрок', 'Игры', 'Победы', 'Средний итог', 'Сумма итогов', ...games.flatMap((game, index) => [`Игра ${index + 1} · балл`, `Игра ${index + 1} · роль`])]];
+    standingsFor(tournament, series.id).rows.forEach(row => {
+      const byNick = new Map(games.map(game => [game.id, game.players.find(player => normNick(player.nick) === row.key)]));
+      rows.push([
+        row.place, row.nick, row.games, row.wins, csvNumber(row.avg), csvNumber(row.total),
+        ...games.flatMap(game => {
+          const player = byNick.get(game.id);
+          return player ? [csvNumber(player.score), ROLES[player.role]?.label || player.role] : ['', ''];
+        })
+      ]);
+    });
     return excelRows(rows);
+  }
+
+  function seriesTableHtml(tournament, series) {
+    const games = series.games || [];
+    const rows = standingsFor(tournament, series.id).rows;
+    const headers = ['№', 'Игрок', 'Игры', 'Победы', 'Средний итог', 'Сумма итогов', ...games.flatMap((_, index) => [`Игра ${index + 1} · балл`, `Игра ${index + 1} · роль`])];
+    const roleColors = { civilian: '#f5b7bd', mafia: '#c8cdd2', sheriff: '#ffe39a', don: '#c9a6f2' };
+    const th = 'border:1px solid #b9b9b9;padding:5px 8px;background:#e8e8e8;font-weight:bold;';
+    const td = 'border:1px solid #b9b9b9;padding:5px 8px;';
+    const body = rows.map(row => {
+      const cells = [row.place, row.nick, row.games, row.wins, csvNumber(row.avg), csvNumber(row.total)];
+      const htmlCells = cells.map((value, index) => `<td style="${td}${index === 0 ? 'font-weight:bold;' : ''}">${escapeHtml(value)}</td>`);
+      games.forEach(game => {
+        const player = game.players.find(item => normNick(item.nick) === row.key);
+        htmlCells.push(player
+          ? `<td style="${td}text-align:right;">${escapeHtml(csvNumber(player.score))}</td><td style="${td}background:${roleColors[player.role] || '#ffffff'};">${escapeHtml(ROLES[player.role]?.label || player.role)}</td>`
+          : `<td style="${td}"></td><td style="${td}"></td>`);
+      });
+      return `<tr>${htmlCells.join('')}</tr>`;
+    }).join('');
+    return `<table style="border-collapse:collapse;font-family:Arial,sans-serif;font-size:11pt;"><thead><tr>${headers.map(label => `<th style="${th}">${escapeHtml(label)}</th>`).join('')}</tr></thead><tbody>${body}</tbody></table>`;
   }
 
   function finalTableText(tournament) {
-    const rows = [['№', 'Игрок', 'Серий', 'Игр', 'Побед', 'Средний', 'Плюс', 'Минус', 'Компенсация', 'Штраф', 'Сумма итогов']];
-    standingsFor(tournament).rows.forEach(row => rows.push([
-      row.place, row.nick, row.seriesCount, row.games, row.wins,
-      csvNumber(row.avg), csvNumber(row.plus), csvNumber(row.minus),
-      csvNumber(row.compensation), csvNumber(row.penalty), csvNumber(row.total)
-    ]));
+    const hasCompensation = tournament.hasCompensation === true;
+    const rows = [['№', 'Игрок', 'Серий', 'Игр', 'Побед', 'Средний', 'Плюс', 'Минус', ...(hasCompensation ? ['Компенсация'] : []), 'Штраф', 'Сумма итогов']];
+    standingsFor(tournament).rows.forEach(row => {
+      const values = [row.place, row.nick, row.seriesCount, row.games, row.wins, csvNumber(row.avg), csvNumber(row.plus), csvNumber(row.minus)];
+      if (hasCompensation) values.push(csvNumber(row.compensation));
+      values.push(csvNumber(row.penalty), csvNumber(row.total));
+      rows.push(values);
+    });
     return excelRows(rows);
   }
 
-  async function copyTableText(text, successMessage) {
+  async function copyTableText(text, successMessage, html = '') {
     try {
-      if (navigator.clipboard?.writeText && window.isSecureContext) {
+      if (html && navigator.clipboard?.write && window.ClipboardItem && window.isSecureContext) {
+        await navigator.clipboard.write([new ClipboardItem({
+          'text/plain': new Blob([text], { type: 'text/plain' }),
+          'text/html': new Blob([html], { type: 'text/html' })
+        })]);
+      } else if (navigator.clipboard?.writeText && window.isSecureContext) {
         await navigator.clipboard.writeText(text);
       } else {
         const textarea = document.createElement('textarea');
@@ -2634,12 +2684,14 @@
 
   function exportFinalCsv(tournament) {
     const rows = standingsFor(tournament).rows;
-    const lines = [['№', 'Игрок', 'Серий', 'Игр', 'Побед', 'Средний', 'Плюс', 'Минус', 'Компенсация', 'Штраф', 'Сумма итогов']];
-    rows.forEach(row => lines.push([
-      row.place, row.nick, row.seriesCount, row.games, row.wins,
-      csvNumber(row.avg), csvNumber(row.plus), csvNumber(row.minus),
-      csvNumber(row.compensation), csvNumber(row.penalty), csvNumber(row.total)
-    ]));
+    const hasCompensation = tournament.hasCompensation === true;
+    const lines = [['№', 'Игрок', 'Серий', 'Игр', 'Побед', 'Средний', 'Плюс', 'Минус', ...(hasCompensation ? ['Компенсация'] : []), 'Штраф', 'Сумма итогов']];
+    rows.forEach(row => {
+      const values = [row.place, row.nick, row.seriesCount, row.games, row.wins, csvNumber(row.avg), csvNumber(row.plus), csvNumber(row.minus)];
+      if (hasCompensation) values.push(csvNumber(row.compensation));
+      values.push(csvNumber(row.penalty), csvNumber(row.total));
+      lines.push(values);
+    });
     return csvRows(lines);
   }
 
